@@ -15,6 +15,10 @@ last-hour:
 sync-dbs month=`date +%Y-%m`:
     scp "deepdivesubmit2000.chtc.wisc.edu:/home/iaross/gpureports/*{{month}}.db" .
 
+# Headline allocation table (open capacity / prioritized / backfill) over the last N days
+allocation days="90":
+    @uv run scripts/allocation_table.py --days {{days}}
+
 isye-report hours="168" exclude="tvang9":
     uv run python scripts/host_report.py --host isye --hours-back {{hours}} --exclude-users {{exclude}}
 

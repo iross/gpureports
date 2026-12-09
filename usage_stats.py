@@ -18,6 +18,7 @@ from classify_slots import (
     calculate_allocation_usage_by_memory,
     calculate_allocation_usage_enhanced,
     calculate_backfill_usage_by_user,
+    calculate_coverage,
     calculate_device_user_breakdown,
     calculate_draining_stats,
     calculate_machines_with_zero_active_gpus,
@@ -97,6 +98,10 @@ def run_analysis(
             "filtered_hosts_info": filtered_hosts_info,
         }
     }
+    window_end = end_time or frames.end_time
+    result["metadata"]["coverage"] = calculate_coverage(
+        frames, window_end - datetime.timedelta(hours=hours_back), window_end
+    )
 
     if analysis_type == "allocation":
         if group_by_device:

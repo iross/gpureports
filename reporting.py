@@ -12,8 +12,40 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from pathlib import Path
 
-from classify_slots import CLASS_ORDER
+from classify_slots import CLASS_ORDER, COVERAGE_GAP
 from devices import get_human_readable_device_name
+
+COVERAGE_WARN_PCT = 95.0
+
+
+def _utc(ts: datetime.datetime) -> str:
+    return f"{ts:%Y-%m-%d %H:%M} UTC"
+
+
+def format_coverage(coverage: dict, fmt_time=_utc) -> str:
+    """One-line summary of collection coverage from classify_slots.calculate_coverage.
+
+    Args:
+        coverage: Result of calculate_coverage
+        fmt_time: Formats a gap's (naive UTC) start time for display
+
+    Returns:
+        e.g. "Coverage: 99.3% (5 gaps > 15 min, longest 12.3 h from 2026-11-09 00:40 UTC)"
+    """
+    gaps = coverage["gaps"]
+    pct = f"Coverage: {coverage['coverage_pct']:.1f}%"
+    threshold = f"{COVERAGE_GAP.total_seconds() / 60:g} min"
+    if not gaps:
+        return f"{pct} (no gaps > {threshold})"
+    start, end = gaps[0]
+    longest = (end - start).total_seconds() / 3600
+    plural = "gap" if len(gaps) == 1 else "gaps"
+    return f"{pct} ({len(gaps)} {plural} > {threshold}, longest {longest:.1f} h from {fmt_time(start)})"
+
+
+def coverage_is_low(coverage: dict | None) -> bool:
+    """Whether coverage is below COVERAGE_WARN_PCT, so the numbers rest on incomplete data."""
+    return coverage is not None and coverage["coverage_pct"] < COVERAGE_WARN_PCT
 
 
 def get_gpu_performance_tier(device_name: str) -> str:
@@ -435,6 +467,7 @@ def generate_html_report(results: dict, output_file: str | None = None) -> str:
                 "total_records": monthly_stats["data_coverage"].get("total_records", 0),
                 "excluded_hosts": {},
                 "filtered_hosts_info": {},
+                "coverage": monthly_stats.get("coverage"),
             }
         }
 
@@ -488,6 +521,11 @@ def generate_html_report(results: dict, output_file: str | None = None) -> str:
     hour_word = "hour" if hours_back == 1 else "hours"
     period_str = f"{hours_str} {hour_word}"
     html_parts.append(f"<p><strong>Period:</strong> {period_str}</p>")
+    coverage = metadata.get("coverage")
+    if coverage_is_low(coverage):
+        html_parts.append(
+            f"<p style='color: #b00020; font-weight: bold;'>WARNING: incomplete data. {format_coverage(coverage)}</p>"
+        )
 
     # Check if we have device stats for cluster summary
     device_stats = results.get("device_stats", {})
@@ -1375,6 +1413,8 @@ def generate_html_report(results: dict, output_file: str | None = None) -> str:
             # Fallback to hours_back if timestamps not available
             hours_back = metadata.get("hours_back", 24)
             html_parts.append(f"<strong>Data Period:</strong> Last {hours_back} hours")
+    if metadata.get("coverage"):
+        html_parts.append(f"<br>{format_coverage(metadata['coverage'])}")
     html_parts.append("</div>")
 
     # Add runtime footer
@@ -1462,6 +1502,7 @@ def print_analysis_results(results: dict, output_format: str = "text", output_fi
                 "total_records": monthly_stats["data_coverage"].get("total_records", 0),
                 "excluded_hosts": {},
                 "filtered_hosts_info": {},
+                "coverage": monthly_stats.get("coverage"),
             }
         }
 
@@ -1508,6 +1549,8 @@ def print_analysis_results(results: dict, output_format: str = "text", output_fi
         period_str = f"{hours_str} {hour_word}"
         print(f"Period: {period_str}")
         print(f"{'=' * 70}")
+    if coverage_is_low(metadata.get("coverage")):
+        print(f"WARNING: incomplete data. {format_coverage(metadata['coverage'])}")
 
     # Calculate cluster summary first if we have device stats
     grand_totals = {}
@@ -1916,4 +1959,6 @@ def print_analysis_results(results: dict, output_format: str = "text", output_fi
             # Fallback to hours_back if timestamps not available
             hours_back = metadata.get("hours_back", 24)
             print(f"Data Period: Last {hours_back} hours")
+    if metadata.get("coverage"):
+        print(format_coverage(metadata["coverage"]))
     print(f"{'=' * 70}")
