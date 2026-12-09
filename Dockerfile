@@ -14,10 +14,10 @@ ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 RUN uv venv $VIRTUAL_ENV
 COPY pyproject.toml uv.lock ./
-RUN uv sync
+RUN uv sync --no-dev
 RUN uv pip install htcondor
 
-COPY collector.py get_job_pressure.py usage_stats.py devices.py ./
+COPY collector.py get_job_pressure.py bucket.py usage_stats.py devices.py ./
 COPY _emailer.sh read_data.py reporting.py classify_slots.py emailer.sh methodology.md masked_hosts.yaml chtc_owned ./
 
 CMD ["uv", "run", "collector.py", "./"]

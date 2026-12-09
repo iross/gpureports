@@ -6,9 +6,9 @@ collector.py, get_job_pressure.py, and the emailer all ship in one image
 (`hub.opensciencegrid.org/xdd/gpu_reporting`, built from `Dockerfile`); the dashboard
 ships separately (`hub.opensciencegrid.org/xdd/gpu_dashboard`, `Dockerfile.dashboard`).
 Both are built and pushed by `.github/workflows/build-stat-collector.yml` on every push
-to `main`. The k8s manifests themselves (CronJob schedules, namespace, etc.) are not
-in this repo -- see the cluster's manifest source for exact schedules and rollout
-status.
+to `main`. The k8s manifests (CronJob schedules, volumes, etc.) are not in this repo: they
+live in tiger-chtc-config under `manifests/production/chtc-reports/gpu-reports/` and run in
+the `chtc` namespace.
 
 ## Data flow
 
@@ -20,30 +20,127 @@ HTCondor collector
     → email report
 
 CHTC schedds (ap2001, ap2002)
-    → get_job_pressure.py (intended: every 30 min; run today from a baremetal cron -- see below)
+    → get_job_pressure.py (every 30 min, CronJob gpu-job-pressure)
     → job_pressure_YYYY-MM.parquet (one file per calendar month)
 
 OSPool schedds (ap23.uc, ap40-ap43.uw .osg-htc.org)
-    → get_job_pressure.py --pool ospool (intended: every 30 min, its own CronJob)
+    → get_job_pressure.py --pool ospool (every 30 min, CronJob ospool-job-pressure)
     → ospool_job_pressure_YYYY-MM.parquet (one file per calendar month)
 ```
 
-`get_job_pressure.py` is in the image but, as of this writing, the k8s CronJobs for it are not deployed
-(the manifests live outside this repo); the baremetal cron still runs an older SQLite version of the
-CHTC stream until it is replaced. The two streams are two CronJobs running the same image:
+Every file above is also copied to an S3 bucket after each write -- see
+[Object storage copy](#object-storage-copy).
+
+The two job pressure streams are two CronJobs running the same image:
 
 ```bash
 python get_job_pressure.py /data --poll-interval 1800                 # CHTC (default --pool chtc)
 python get_job_pressure.py /data --pool ospool --poll-interval 1800   # OSPool
 ```
 
-Neither needs credentials: all whitelisted schedds answer anonymous queries.
+The OSPool schedds answer anonymous queries. The CHTC schedds (ap2001, ap2002) stopped allowing
+anonymous queries on 2026-12-03, so the CHTC stream needs credentials it does not have yet; until
+then every run logs an authentication failure per schedd and records no jobs.
 
-collector.py, get_job_pressure.py, and emailer.sh all read/write through a shared PVC
-(`gpu-stats-data-pvc`) mounted at `/data` in these containers -- see
+collector.py, the CHTC job pressure stream, and emailer.sh all read/write through a shared PVC
+(`gpu-stats-data-pvc`) mounted at `/data` in these containers; the OSPool stream writes to its own
+PVC, `ospool-job-pressure-data-pvc`. See
 [backlog/decisions/task-48-dashboard-pvc-concurrency.md](backlog/decisions/task-48-dashboard-pvc-concurrency.md)
 for the storage class and concurrency details (it's ReadWriteOnce, so anything else
 mounting the same volume needs same-node affinity).
+
+To get local copies, run `just pull-data [pattern] [dest] [pvc]`. `pattern` is a shell glob
+matched on the PVC (default `*.parquet`, e.g. `'gpu_state_2026-1*'` or `'job_pressure_*'`);
+`dest` defaults to the current directory; `pvc` defaults to `gpu-stats-data-pvc` (pass
+`ospool-job-pressure-data-pvc` for the OSPool files). It starts a short-lived, read-only pod pinned to the node the volume
+is attached to, copies only the matching files whose size differs from the local copy, and
+deletes the pod. The pod also
+removes itself after 15 minutes if the script is interrupted. Needs `kubectl` access to the
+`chtc` namespace.
+
+## Object storage copy
+
+The PVC is the collectors' working store; after each successful write, collector.py and both
+get_job_pressure.py streams also upload the month's file to an S3-compatible bucket
+(`bucket.py`), so readers need neither `kubectl` nor co-location with the volume.
+
+**Layout.** Flat: every file sits at the bucket root under the same name it has on the PVC
+(`gpu_state_YYYY-MM.parquet`, `job_pressure_YYYY-MM.parquet`, `ospool_job_pressure_YYYY-MM.parquet`).
+Each run replaces the current month's object. S3 only makes an object visible once its upload
+completes, so a reader gets either the previous or the new complete file, never a partial one.
+get_job_pressure.py uploads while it still holds the month's lock, so overlapping runs cannot
+publish out of order.
+
+**Where.** CHTC's Ceph S3 service at `https://s3.chtc.chtc.io` (the same one swamp uses for
+`swamp-artifacts`). The bucket and a read/write user come from the Tiger cluster admins; this
+guide calls the bucket `gpu-health-data`, the name to request.
+
+**Configuration.** Following swamp's manifests in tiger-chtc-config, the endpoint and bucket are
+plain env values on each collector CronJob's container, and only the keys come from a
+SealedSecret, `gpu-data-bucket` in `chtc`:
+
+| variable | source |
+|----------|--------|
+| `AWS_ENDPOINT_URL` | `https://s3.chtc.chtc.io`, in the manifest |
+| `GPU_DATA_BUCKET` | `gpu-health-data`, in the manifest; publishing is skipped (one stderr line per run) when unset |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | keys of the `gpu-data-bucket` SealedSecret |
+
+Seal the keys the same way as the repo's other SealedSecrets, e.g.:
+
+```bash
+kubectl -n chtc create secret generic gpu-data-bucket --dry-run=client -o yaml \
+  --from-literal=AWS_ACCESS_KEY_ID=<key> --from-literal=AWS_SECRET_ACCESS_KEY=<secret> \
+  | kubeseal -o yaml > gpu-data-bucket-sealed.yaml
+```
+
+and add to the container spec of `gpu-stat-gathering`, `gpu-job-pressure`, and
+`ospool-job-pressure` in tiger-chtc-config's `manifests/production/chtc-reports/gpu-reports/`:
+
+```yaml
+env:
+  - name: AWS_ENDPOINT_URL
+    value: "https://s3.chtc.chtc.io"
+  - name: GPU_DATA_BUCKET
+    value: "gpu-health-data"
+envFrom:
+  - secretRef:
+      name: gpu-data-bucket
+```
+
+The pods' existing egress NetworkPolicies already allow all outbound traffic.
+
+Only the sealed (encrypted) form of the keys belongs in a repo. A failed upload logs
+`Warning: upload of <file> to s3://<bucket>/<key> failed: <error>` and the run still succeeds;
+the next run uploads the month's file again, so a transient failure only delays the bucket copy.
+A past month written before an outage stays stale until it is re-uploaded (e.g. by the backfill
+below).
+
+**Backfill.** Once the Secret exists and the image includes `bucket.py`, run
+`scripts/backfill_bucket.sh gpu-health-data` and then
+`scripts/backfill_bucket.sh gpu-health-data ospool-job-pressure-data-pvc`. Each uploads every
+`*.parquet` on that PVC from a short-lived pod on the volume's node (like `just pull-data`) and
+prints its log. It is safe to re-run.
+
+**Reading the data locally.** Export `AWS_ENDPOINT_URL=https://s3.chtc.chtc.io` and the access
+keys (or put them in an AWS profile), then either pass the bucket as the data directory:
+
+```bash
+uv run usage_stats.py --data-dir s3://gpu-health-data --hours-back 8760 --end-time "2026-07-01 00:00:00" \
+  --exclude-hosts-yaml masked_hosts.yaml --group-by-device
+```
+
+or copy the files into a directory and point any script at that:
+
+```bash
+uv run bucket.py pull gpu-health-data .
+```
+
+In Python, `read_data.resolve_data_dir("s3://<bucket>")` returns a local directory that every
+`read_data` loader (`scan_time_filtered`, `load_job_pressure`, `attribute_claimed_jobs`, ...)
+accepts. Both paths mirror the bucket into a local directory (for `s3://`, under
+`~/.cache/gpu_health_monitoring/<bucket>/`) and download only files whose size or modification
+time differ, so after the first run, usually only the current month is fetched. Results are the
+same as reading the PVC files because the bytes are the same.
 
 ## Report schedule
 
@@ -172,6 +269,7 @@ non-empty, and the second poll of each job pressure stream extended existing int
 - HTCondor Python bindings — installed via `uv pip install htcondor` in `Dockerfile`
   (not pinned in `pyproject.toml`; see above)
 - SMTP access to `smtp.wiscmail.wisc.edu:25`
+- A bucket on `s3.chtc.chtc.io` and the `gpu-data-bucket` SealedSecret, for the bucket copy (`boto3`)
 
 To build and test the collector image locally:
 ```bash

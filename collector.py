@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """GPU State Collection Script — writes directly to monthly Parquet files.
 
+After each write the month's file is also published to the S3 bucket (bucket.py); an upload
+failure is logged and does not fail the run.
+
 Each run appends new rows to gpu_state_YYYY-MM.parquet via a read-concat-atomic-rename
 cycle. Crash safety: writes to a dot-prefixed .tmp file (named so it can't match the
 gpu_state_*.parquet glob readers use) then os.replace() so the live Parquet is never
@@ -13,6 +16,8 @@ from pathlib import Path
 
 import polars as pl
 import typer
+
+from bucket import publish
 
 
 def _current_month() -> str:
@@ -92,6 +97,7 @@ def main(db_path: str = typer.Argument("/home/iaross/gpureports")):
     parquet_file = Path(db_path) / f"gpu_state_{month}.parquet"
     _write_parquet_atomic(df, parquet_file)
     typer.echo(f"Wrote {len(df)} GPU state records to {parquet_file}")
+    publish(parquet_file)
 
 
 if __name__ == "__main__":

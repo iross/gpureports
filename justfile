@@ -66,3 +66,7 @@ smolvm-collectors data_dir="":
         assert extended.height > 0, f"second poll extended no {prefix} intervals"
     print("OK")
     EOF
+
+# Copy new/changed files matching pattern from a k8s PVC into dest (needs kubectl for chtc)
+pull-data pattern="*.parquet" dest="." pvc="gpu-stats-data-pvc":
+    scripts/pull_data.sh '{{pattern}}' '{{dest}}' '{{pvc}}'
