@@ -18,9 +18,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import classify_slots  # noqa: E402
 from classify_slots import (  # noqa: E402
     calculate_allocation_usage_by_device_enhanced,
+    calculate_coverage,
     prepare_frames,
 )
 from read_data import load_host_exclusions, scan_time_filtered  # noqa: E402
+from reporting import coverage_is_low, format_coverage  # noqa: E402
 
 HEADERS = ("Slot class", "Allocated", "Avg GPUs busy / available")
 PRIMARY = ("Priority-ResearcherOwned", "Priority-CHTCOwned")
@@ -105,6 +107,10 @@ def main() -> None:
     device_stats = calculate_allocation_usage_by_device_enhanced(frames, include_all_devices=False)
     print(render(table_rows(class_totals(device_stats))))
     print(f"Data period: {to_central(frames.start_time)} to {to_central(frames.end_time)}")
+    window_start = frames.end_time - datetime.timedelta(days=args.days)
+    coverage = calculate_coverage(frames, window_start, frames.end_time)
+    line = format_coverage(coverage, fmt_time=to_central)
+    print(f"WARNING: incomplete data. {line}" if coverage_is_low(coverage) else line)
 
 
 if __name__ == "__main__":

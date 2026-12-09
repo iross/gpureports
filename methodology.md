@@ -37,6 +37,8 @@
 
 **Calculation Method:** Averages are calculated by sampling GPU states every 15 minutes and computing the mean across all intervals in the specified lookback period.
 
+**Coverage:** The collector snapshots the pool every 5 minutes. Any stretch longer than 15 minutes without a snapshot -- including before the first or after the last snapshot in the period, which is how a missing or truncated monthly file shows up -- is a gap, and the time it exceeds the normal 5-minute interval counts as missing. Reports print `Coverage: X%` (the share of the period not missing) with the gap count and the longest gap, and add a warning at the top when coverage is below 95%. Gaps drop out of the averages rather than counting as idle, so percentages stay comparable, but they reflect only the covered time; summed GPU-hours (e.g., per-user tables) are undercounted by the missing time.
+
 **GPU Model Filtering:** For consistency and cleaner analysis, certain older or uncommon GPU models are filtered out of allocation calculations and user usage tables by default. This filtering ensures that the allocation statistics and usage breakdowns focus on the most relevant and commonly used GPU types in the cluster.
 
 *Filtered GPU Models:*

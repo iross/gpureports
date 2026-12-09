@@ -880,7 +880,39 @@ def calculate_monthly_summary(data_dir: str, end_time: datetime.datetime | None 
             "total_records": frames.original_count,
             "unique_intervals": frames.total_buckets,
         },
+        "coverage": calculate_coverage(frames, prev_month_start, prev_month_end + datetime.timedelta(seconds=1)),
     }
+
+
+COLLECTION_INTERVAL = datetime.timedelta(minutes=5)
+COVERAGE_GAP = datetime.timedelta(minutes=15)
+
+
+def calculate_coverage(frames: PreparedFrames, window_start: datetime.datetime, window_end: datetime.datetime) -> dict:
+    """Measure how much of a report window the collector's snapshots cover.
+
+    A gap is a stretch longer than COVERAGE_GAP with no snapshot, including the stretch
+    from window_start to the first snapshot and from the last snapshot to window_end (a
+    missing or truncated monthly file shows up there). Each gap counts as missing time
+    beyond the normal COLLECTION_INTERVAL.
+
+    Args:
+        frames: Prepared window frames from prepare_frames()
+        window_start: Start of the requested window
+        window_end: End of the requested window
+
+    Returns:
+        Dict with coverage_pct, missing (timedelta), and gaps: a list of (start, end)
+        datetime pairs, longest first.
+    """
+    window = window_end - window_start
+    snapshots = frames.raw.select(pl.col("timestamp").unique().sort()).collect()["timestamp"].to_list()
+    edges = [window_start, *snapshots, window_end]
+    gaps = [(a, b) for a, b in zip(edges, edges[1:], strict=False) if b - a > COVERAGE_GAP]
+    gaps.sort(key=lambda g: g[1] - g[0], reverse=True)
+    missing = sum(((b - a) - COLLECTION_INTERVAL for a, b in gaps), datetime.timedelta())
+    coverage_pct = 100 * (1 - missing / window) if window > datetime.timedelta() else 0.0
+    return {"coverage_pct": max(coverage_pct, 0.0), "missing": missing, "gaps": gaps}
 
 
 # ---------------------------------------------------------------------------
