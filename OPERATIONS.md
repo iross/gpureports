@@ -172,6 +172,25 @@ accepts. Both paths mirror the bucket into a local directory (for `s3://`, under
 time differ, so after the first run, usually only the current month is fetched. Results are the
 same as reading the PVC files because the bytes are the same.
 
+**Querying with DuckDB.** DuckDB reads the bucket's Parquet files directly, fetching only the
+columns and row groups a query needs. With the `gpu-reader` profile above:
+
+```sql
+INSTALL httpfs; LOAD httpfs; INSTALL aws; LOAD aws;
+CREATE SECRET gpu (
+    TYPE s3, PROVIDER credential_chain, CHAIN 'config', PROFILE 'gpu-reader',
+    ENDPOINT 's3.chtc.chtc.io', URL_STYLE 'path', REGION 'us-east-1'
+);
+SELECT strftime(timestamp, '%Y-%m') AS month, count(DISTINCT timestamp) AS snapshots
+FROM read_parquet('s3://gpu-health-data/gpu_state_*.parquet', union_by_name = true)
+GROUP BY 1 ORDER BY 1;
+```
+
+`URL_STYLE 'path'` is required (the RGW serves `s3.chtc.chtc.io/<bucket>/<key>`), `ENDPOINT`
+takes a host name without `https://`, and RGW ignores `REGION`. `union_by_name` lines up the
+columns of older months, whose schemas differ slightly. Without a profile, replace the
+`PROVIDER`/`CHAIN`/`PROFILE` lines with `KEY_ID '<access key>', SECRET '<secret key>'`.
+
 ## Report schedule
 
 `emailer.sh`/`_emailer.sh` support four modes, each intended to run on its own
