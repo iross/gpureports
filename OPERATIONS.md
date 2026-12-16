@@ -142,19 +142,17 @@ below).
 prints its log. It is safe to re-run.
 
 **Reading the data locally.** Export `AWS_ENDPOINT_URL=https://s3.chtc.chtc.io` and the
-`gpu-health-reader` access keys (or put them in an AWS profile and set `AWS_PROFILE`), then
-either pass the bucket as the data directory:
-
-The RGW rejects the chunked, checksummed uploads that AWS CLI >= 2.23 and boto3 >= 1.36 send
-by default (`MissingContentLength`). bucket.py turns that off itself; for the `aws` CLI, set
-it in the profile:
+`gpu-health-reader` access keys (or put them in an AWS profile and set `AWS_PROFILE`). The RGW
+rejects the chunked, checksummed uploads that AWS CLI >= 2.23 and boto3 >= 1.36 send by default
+(`MissingContentLength`). bucket.py turns that off itself; to use the `aws` CLI against the
+bucket, set it in the profile:
 
 ```bash
 aws configure set request_checksum_calculation when_required --profile gpu-reader
 aws configure set response_checksum_validation when_required --profile gpu-reader
 ```
 
-Then:
+Then either pass the bucket as the data directory:
 
 ```bash
 uv run usage_stats.py --data-dir s3://gpu-health-data --hours-back 8760 --end-time "2026-07-01 00:00:00" \
