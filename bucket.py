@@ -38,7 +38,15 @@ def _client():
 
     # Path-style requests (endpoint/bucket/key) work on Ceph RGW and other S3-compatible
     # stores that lack wildcard DNS for virtual-hosted bucket names, as well as on AWS.
-    return boto3.client("s3", config=Config(s3={"addressing_style": "path"}))
+    # By default boto3 >= 1.36 sends uploads as aws-chunked bodies with trailing checksums;
+    # CHTC's RGW rejects those with MissingContentLength, so checksums are sent only when an
+    # operation requires them.
+    config = Config(
+        s3={"addressing_style": "path"},
+        request_checksum_calculation="when_required",
+        response_checksum_validation="when_required",
+    )
+    return boto3.client("s3", config=config)
 
 
 def publish(path: Path, bucket: str | None = None) -> bool:
