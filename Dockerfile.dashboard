@@ -7,7 +7,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
 # Install dependencies (layer-cached independently of app code)
 COPY pyproject.toml uv.lock ./
-RUN uv sync --no-install-project --frozen
+RUN uv sync --no-install-project --frozen --no-dev
 
 # Copy only what the dashboard needs at runtime
 COPY devices.py read_data.py classify_slots.py ./

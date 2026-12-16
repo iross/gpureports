@@ -14,6 +14,7 @@ import datetime
 import glob as globlib
 import os
 import sqlite3
+import sys
 from pathlib import Path
 
 import duckdb
@@ -160,6 +161,34 @@ def get_preprocessed_dataframe(df: pd.DataFrame, cache_key: str = None) -> pd.Da
     if "15min_bucket" not in processed_df.columns:
         processed_df["15min_bucket"] = processed_df["timestamp"].dt.floor("15min")
     return processed_df
+
+
+def resolve_data_dir(data_dir: str) -> str:
+    """Return a local directory holding data_dir's Parquet files.
+
+    A local path is returned unchanged. ``s3://<bucket>`` (where the collectors publish, see
+    bucket.py) is mirrored into a per-bucket cache directory first, downloading only files
+    that are missing or changed, so every loader here reads the same files either way.
+
+    Args:
+        data_dir: Local directory, or s3://<bucket>
+
+    Returns:
+        Local directory path
+    """
+    if not data_dir.startswith("s3://"):
+        return data_dir
+    bucket_name = data_dir.removeprefix("s3://").rstrip("/")
+    if not bucket_name or "/" in bucket_name:
+        raise ValueError(f"Expected s3://<bucket> (files sit at the bucket root), got {data_dir!r}")
+
+    from bucket import cache_dir, sync
+
+    dest = cache_dir(bucket_name)
+    dest.mkdir(parents=True, exist_ok=True)
+    fetched = sync(bucket_name, dest)
+    print(f"{data_dir}: downloaded {len(fetched)} changed file(s) into {dest}", file=sys.stderr)
+    return str(dest)
 
 
 def parquet_glob(base_dir: str) -> str:

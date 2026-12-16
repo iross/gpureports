@@ -13,8 +13,9 @@ for jobs that started before the next poll ever saw them idle).
 
 Storage mirrors collector.py: the month's file is read, updated, and atomically replaced
 through a dot-prefixed temp file, so concurrent readers globbing job_pressure_*.parquet
-never see a partial file. A per-month lock file serializes overlapping runs. Each pool runs
-as its own instance; their files and locks never overlap.
+never see a partial file. A per-month lock file serializes overlapping runs. After each
+write the file is published to the S3 bucket (bucket.py); an upload failure is logged, not
+fatal. Each pool runs as its own instance; their files and locks never overlap.
 
 Runs as a k8s CronJob bundled in the same container image as collector.py -- see
 OPERATIONS.md. Old SQLite files are converted with migrate_job_pressure.py.
@@ -32,6 +33,7 @@ from typing import Annotated, NamedTuple
 import polars as pl
 import typer
 
+from bucket import publish
 from read_data import CHTC_JOB_PRESSURE_PREFIX, JOB_PRESSURE_SCHEMA, OSPOOL_JOB_PRESSURE_PREFIX
 
 PROJ = [
@@ -261,7 +263,7 @@ def _write_parquet_atomic(df: pl.DataFrame, parquet_path: Path) -> None:
 
 
 def record_jobs(jobs: list[dict], parquet_path: Path, now_ts: int, stale_seconds: int) -> None:
-    """Merge one poll's jobs into the month's Parquet file under an exclusive lock.
+    """Merge one poll's jobs into the month's Parquet file under an exclusive lock, then publish it.
 
     Columns added to JOB_PRESSURE_SCHEMA after the file was written are read back as null;
     columns since dropped from it (RequestGPUMemory) are discarded on rewrite.
@@ -276,6 +278,8 @@ def record_jobs(jobs: list[dict], parquet_path: Path, now_ts: int, stale_seconds
         else:
             existing = pl.DataFrame(schema=JOB_PRESSURE_SCHEMA)
         _write_parquet_atomic(update_intervals(existing, jobs, now_ts, stale_seconds), parquet_path)
+        # Inside the lock so overlapping runs cannot publish their files out of order.
+        publish(parquet_path)
 
 
 def month_path(data_dir: str, pool: Pool, now_ts: int) -> Path:

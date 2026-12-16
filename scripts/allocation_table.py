@@ -21,7 +21,7 @@ from classify_slots import (  # noqa: E402
     calculate_coverage,
     prepare_frames,
 )
-from read_data import load_host_exclusions, scan_time_filtered  # noqa: E402
+from read_data import load_host_exclusions, resolve_data_dir, scan_time_filtered  # noqa: E402
 from reporting import coverage_is_low, format_coverage  # noqa: E402
 
 HEADERS = ("Slot class", "Allocated", "Avg GPUs busy / available")
@@ -93,14 +93,15 @@ def render(rows: list[tuple[str, float, float]]) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--days", type=float, default=90, help="Days back from the latest data (default: 90)")
-    parser.add_argument("--data-dir", default=".", help="Directory with gpu_state_*.parquet")
+    parser.add_argument("--data-dir", default=".", help="Directory (or s3://bucket) with gpu_state_*.parquet")
     parser.add_argument("--exclude-hosts-yaml", default="masked_hosts.yaml", help="Host exclusions YAML")
     args = parser.parse_args()
     if args.days <= 0:
         parser.error("--days must be positive")
 
     classify_slots.HOST_EXCLUSIONS = load_host_exclusions(None, args.exclude_hosts_yaml)
-    frames = prepare_frames(scan_time_filtered(args.data_dir, args.days * 24))
+    data_dir = resolve_data_dir(args.data_dir)
+    frames = prepare_frames(scan_time_filtered(data_dir, args.days * 24))
     if frames.original_count == 0:
         sys.exit(f"No gpu_state data in the last {args.days:g} days under {args.data_dir}")
 

@@ -28,7 +28,13 @@ from classify_slots import (
     get_gpu_models_at_time,
     prepare_frames,
 )
-from read_data import get_draining_data, get_time_filtered_data, load_host_exclusions, scan_time_filtered
+from read_data import (
+    get_draining_data,
+    get_time_filtered_data,
+    load_host_exclusions,
+    resolve_data_dir,
+    scan_time_filtered,
+)
 from reporting import (
     generate_html_report,
     print_analysis_results,
@@ -169,7 +175,9 @@ def run_analysis(
 def main(
     hours_back: int = typer.Option(24, help="Number of hours to analyze (default: 24)"),
     host: str = typer.Option("", help="Host name to filter results"),
-    data_dir: str = typer.Option(".", help="Directory containing gpu_state_*.parquet files"),
+    data_dir: str = typer.Option(
+        ".", help="Directory containing gpu_state_*.parquet files, or s3://<bucket> to read the published copies"
+    ),
     analysis_type: str = typer.Option(
         "allocation", help="Type of analysis: allocation (% GPUs claimed), timeseries, gpu_model_snapshot, or monthly"
     ),
@@ -213,6 +221,8 @@ def main(
     # prioritize the explicit exclude_hosts option
     if exclude_hosts and exclude_hosts_yaml == "masked_hosts.yaml":
         exclude_hosts_yaml = None
+
+    data_dir = resolve_data_dir(data_dir)
 
     # Parse end_time if provided
     parsed_end_time = None

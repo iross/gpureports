@@ -42,4 +42,9 @@ Per user direction, scoped this pass to AC #1/#2 only (decision writeup); manife
 Ran 'kubectl describe storageclass 3x-replica-hdd-raddus' (output supplied by user): provisioner is rook-ceph.rbd.csi.ceph.com (Ceph RBD block storage, ext4 fstype) -- confirmed ReadWriteOnce-only; RWX isn't available for RBD in standard Filesystem volumeMode (only in raw Block mode with app-managed concurrency, which doesn't fit this workload).
 
 Documented findings and the chosen approach in backlog/decisions/task-48-dashboard-pvc-concurrency.md: same-node affinity pinning the dashboard Deployment to the collector/emailer CronJobs' node, plus a read-only PVC mount on the dashboard (safety net, not the concurrency fix itself -- the affinity is). Chose this over an RWX storage class or decoupling the dashboard from the PVC because both are larger, uncertain-effort changes not yet justified; flagged as follow-ups if same-node pinning becomes operationally painful.
+
+2026-12-09 decisions (user):
+- Sequencing: finish TASK-56 first and have the dashboard read gpu_state data from the S3 bucket instead of mounting gpu-stats-data-pvc. This replaces the same-node affinity approach in backlog/decisions/task-48-dashboard-pvc-concurrency.md: with no PVC mount, the dashboard and the CronJobs need no co-location.
+- Access: restrict the dashboard to CHTC staff, the way CHTC's UserApp does it: UW NetID login through login.wisc.edu OIDC, as chtc-user-api does with its own registered client (userapp.chtc.wisc.edu). The dashboard needs its own OIDC client registration and a definition of who counts as staff.
+- Location: the GPU reports now run in the chtc namespace from tiger-chtc-config (manifests/production/chtc-reports/gpu-reports/), so the dashboard's Deployment, Service, and Ingress go there.
 <!-- SECTION:NOTES:END -->

@@ -21,6 +21,7 @@ dependencies = [
     "fastapi>=0.100.0",
     "uvicorn>=0.20.0",
     "duckdb>=1.5.2",
+    "boto3>=1.44.17",
 ]
 
 [tool.ruff]
@@ -49,3 +50,8 @@ ignore = [
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"
+
+[dependency-groups]
+dev = [
+    "moto[s3]>=5.2.6",
+]
