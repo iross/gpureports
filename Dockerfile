@@ -14,7 +14,9 @@ ENV VIRTUAL_ENV=/app/.venv
 ENV PATH="/app/.venv/bin:$PATH"
 RUN uv venv $VIRTUAL_ENV
 COPY pyproject.toml uv.lock ./
-RUN uv sync --no-dev
+# uv run syncs the dev group by default; UV_NO_DEV keeps test-only deps out at build and run time.
+ENV UV_NO_DEV=1
+RUN uv sync
 RUN uv pip install htcondor
 
 COPY collector.py get_job_pressure.py bucket.py usage_stats.py devices.py ./
