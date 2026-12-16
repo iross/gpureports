@@ -3,7 +3,7 @@
 #
 # The collectors publish each month's file after every run, so this is only needed once, for
 # files written before publishing was enabled (and for months no collector writes anymore).
-# It runs `python bucket.py upload /data/*.parquet` in a short-lived pod that mounts the PVC
+# It runs `python -u bucket.py upload /data/*.parquet` in a short-lived pod that mounts the PVC
 # read-only on the node the volume is attached to (Ceph RBD is ReadWriteOnce) and gets the
 # access keys from the gpu-data-bucket Secret, prints the pod's log, and deletes the pod.
 # Re-running it is safe: each upload replaces the object with the PVC's current copy.
@@ -28,14 +28,17 @@ POD="gpu-data-backfill-$(date +%s)-$RANDOM"
 
 kc() { kubectl -n "$NAMESPACE" "$@"; }
 
-# The CronJob whose pods mount $PVC, for finding the volume's node without VolumeAttachment access.
-writer_app() {
-	case "$PVC" in
-	gpu-stats-data-pvc) echo gpu-stat-gathering ;;
-	ospool-job-pressure-data-pvc) echo ospool-job-pressure ;;
-	*) echo "unknown-writer-for-$PVC" ;;
-	esac
-}
+# The CronJob whose pods write $PVC. The backfill pod takes its app label: the chtc namespace
+# allows egress (here, to the S3 endpoint) only to pods whose app label has a NetworkPolicy, and
+# the collectors' labels do. The label also finds the volume's node without VolumeAttachment access.
+case "$PVC" in
+gpu-stats-data-pvc) WRITER_APP=gpu-stat-gathering ;;
+ospool-job-pressure-data-pvc) WRITER_APP=ospool-job-pressure ;;
+*)
+	echo "Unknown PVC '$PVC': expected gpu-stats-data-pvc or ospool-job-pressure-data-pvc" >&2
+	exit 1
+	;;
+esac
 
 attached_node() {
 	local pv node
@@ -46,7 +49,7 @@ attached_node() {
 		jsonpath="{.items[?(@.spec.source.persistentVolumeName=='$pv')].spec.nodeName}" \
 		2>/dev/null || true)
 	if [ -z "$node" ]; then
-		node=$(kc get pods -l "app=$(writer_app)" \
+		node=$(kc get pods -l "app=$WRITER_APP" \
 			--sort-by=.metadata.creationTimestamp \
 			-o jsonpath='{.items[-1:].spec.nodeName}' 2>/dev/null || true)
 	fi
@@ -76,7 +79,7 @@ kind: Pod
 metadata:
   name: $POD
   labels:
-    app: gpu-data-backfill
+    app: $WRITER_APP
     app_bundle: gpu-reports
 spec:
 $NODE_LINE
@@ -86,7 +89,7 @@ $NODE_LINE
     - name: backfill
       image: $IMAGE
       imagePullPolicy: Always
-      command: ["sh", "-c", "python bucket.py upload /data/*.parquet"]
+      command: ["sh", "-c", "python -u bucket.py upload /data/*.parquet"]
       env:
         - name: AWS_ENDPOINT_URL
           value: "$ENDPOINT"
