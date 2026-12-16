@@ -71,9 +71,29 @@ completes, so a reader gets either the previous or the new complete file, never 
 get_job_pressure.py uploads while it still holds the month's lock, so overlapping runs cannot
 publish out of order.
 
-**Where.** CHTC's Ceph S3 service at `https://s3.chtc.chtc.io` (the same one swamp uses for
-`swamp-artifacts`). The bucket and a read/write user come from the Tiger cluster admins; this
-guide calls the bucket `gpu-health-data`, the name to request.
+**Where.** Bucket `gpu-health-data` on CHTC's Ceph S3 service at `https://s3.chtc.chtc.io`
+(the same one swamp uses for `swamp-artifacts`). That endpoint is the Rook `chtc` object store
+in the `rook-ceph-raddus` namespace, whose realm, zone group, and zone are all named `chtc`.
+
+**Users.** Two RGW users:
+
+- `gpu-health-data` owns the bucket and has read/write access. Only the collectors use its keys
+  (the `gpu-data-bucket` Secret below).
+- `gpu-health-reader` can list and download, through a bucket policy, and cannot create buckets.
+  Use its keys for reading: local analysis and the dashboard.
+
+Both were created from the Rook toolbox (needs cluster-admin access to `rook-ceph-raddus`). The
+realm flags matter: the cluster has several realms, and the default one is not `chtc`.
+
+```bash
+sudo kubectl -n rook-ceph-raddus exec deploy/rook-ceph-tools -- \
+  radosgw-admin user create --uid=gpu-health-reader --display-name="CHTC GPU health read-only" \
+    --max-buckets=-1 --rgw-realm=chtc --rgw-zonegroup=chtc --rgw-zone=chtc
+```
+
+The owner created the bucket (`aws --endpoint-url https://s3.chtc.chtc.io s3 mb
+s3://gpu-health-data`) and, with the owner's keys, granted the reader access with
+`scripts/set_bucket_read_policy.sh gpu-health-data gpu-health-reader`.
 
 **Configuration.** Following swamp's manifests in tiger-chtc-config, the endpoint and bucket are
 plain env values on each collector CronJob's container, and only the keys come from a
@@ -121,8 +141,9 @@ below).
 `*.parquet` on that PVC from a short-lived pod on the volume's node (like `just pull-data`) and
 prints its log. It is safe to re-run.
 
-**Reading the data locally.** Export `AWS_ENDPOINT_URL=https://s3.chtc.chtc.io` and the access
-keys (or put them in an AWS profile), then either pass the bucket as the data directory:
+**Reading the data locally.** Export `AWS_ENDPOINT_URL=https://s3.chtc.chtc.io` and the
+`gpu-health-reader` access keys (or put them in an AWS profile and set `AWS_PROFILE`), then
+either pass the bucket as the data directory:
 
 ```bash
 uv run usage_stats.py --data-dir s3://gpu-health-data --hours-back 8760 --end-time "2026-07-01 00:00:00" \
