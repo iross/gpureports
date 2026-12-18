@@ -15,6 +15,8 @@ canonical pipeline as the email reports (`classify_slots.prepare_frames()`).
   auto-refreshing on an interval
 - GPU counts by category over time
 - Anonymized per-user open-capacity usage chart
+- All times, including the custom range inputs, are in the viewer's local timezone
+  (named in the status bar). The API's times are naive UTC; `static/time.js` converts.
 
 ## How to run locally
 

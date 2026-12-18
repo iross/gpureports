@@ -113,9 +113,10 @@ function updateStatus() {
     }
     const nMachines = filteredMachines.length;
     const nGpus = filteredMachines.reduce((s, m) => s + m.gpus.length, 0);
-    const range = heatmapData.time_buckets[0].replace('T', ' ') + ' \u2013 ' +
-                  heatmapData.time_buckets[heatmapData.time_buckets.length - 1].replace('T', ' ');
-    document.getElementById('statusText').textContent = `${nMachines} machines, ${nGpus} GPUs | ${range}`;
+    const range = formatBucket(heatmapData.time_buckets[0]) + ' \u2013 ' +
+                  formatBucket(heatmapData.time_buckets[heatmapData.time_buckets.length - 1]);
+    document.getElementById('statusText').textContent =
+        `${nMachines} machines, ${nGpus} GPUs | ${range} (${localTimezoneName()})`;
 }
 
 function renderWarnings() {
@@ -213,18 +214,12 @@ function renderTimeHeader() {
     ctx.font = '10px -apple-system, sans-serif';
     ctx.textAlign = 'center';
 
-    buckets.forEach((t, i) => {
-        const mins  = parseInt(t.slice(14, 16));
-        const hours = parseInt(t.slice(11, 13));
-        if (mins === 0) {
-            const x = i * COL_WIDTH + COL_WIDTH / 2;
-            ctx.fillStyle = '#666';
-            ctx.fillRect(i * COL_WIDTH, 22, 1, 8);
-            ctx.fillStyle = '#aaa';
-            const day   = t.slice(5, 10);
-            const label = hours === 0 ? day + ' 00:00' : hours.toString().padStart(2, '0') + ':00';
-            ctx.fillText(label, x, 18);
-        }
+    hourTicks(buckets).forEach(({ index, label }) => {
+        const x = index * COL_WIDTH + COL_WIDTH / 2;
+        ctx.fillStyle = '#666';
+        ctx.fillRect(index * COL_WIDTH, 22, 1, 8);
+        ctx.fillStyle = '#aaa';
+        ctx.fillText(label, x, 18);
     });
 }
 
@@ -311,7 +306,7 @@ function setupTooltip() {
                 `<div class="tt-machine">${r.machine}</div>` +
                 `<div class="tt-gpu">${r.gpu_id}</div>` +
                 `<div class="tt-device">${r.device_name}</div>` +
-                `<div class="tt-time">${heatmapData.time_buckets[col].replace('T', ' ')}</div>` +
+                `<div class="tt-time">${formatBucket(heatmapData.time_buckets[col])}</div>` +
                 `<div class="tt-state" style="color:${stateColor(state)}">${stateLabel(state)}</div>`;
             tooltip.style.display = 'block';
             let tx = e.clientX + 14;
@@ -333,7 +328,7 @@ function setupTooltip() {
 function renderCharts() {
     if (!countsData || !countsData.buckets.length) return;
 
-    const labels = countsData.buckets.map(b => b.replace('T', ' '));
+    const labels = countsData.buckets.map(formatBucket);
 
     for (const [cat, { r, g, b }] of Object.entries(CHART_COLORS)) {
         const canvasId = `chart-${cat.replace('_', '-')}`;
@@ -422,7 +417,7 @@ const USER_PALETTE = [
 function renderUsersChart() {
     if (!usersData || !usersData.buckets.length) return;
 
-    const labels  = usersData.buckets.map(b => b.replace('T', ' '));
+    const labels  = usersData.buckets.map(formatBucket);
     const userKeys = Object.keys(usersData.series);
 
     const datasets = userKeys.map((label, i) => {
@@ -554,7 +549,7 @@ document.getElementById('btnCustom').addEventListener('click', () => {
     if (!startVal || !endVal) return;
     currentRange = { type: 'custom' };
     document.querySelectorAll('.controls button[data-range]').forEach(b => b.classList.remove('active'));
-    fetchAll({ start: startVal, end: endVal, bucket_minutes: 15 });
+    fetchAll({ start: localInputToUtc(startVal), end: localInputToUtc(endVal), bucket_minutes: 15 });
     scheduleRefresh();
 });
 
