@@ -26,16 +26,28 @@ just dashboard   # uv run uvicorn dashboard.server:app --reload --port 8051
 
 Then open `http://localhost:8051`.
 
-The app reads `gpu_state_*.parquet` (or `.db`) files from the repo root by default.
-You'll need at least one such file present.
+The app reads `gpu_state_*.parquet` (or `.db`) files from the directory in
+`GPU_DATA_DIR`, or from the repo root when it is unset. To use the published data,
+copy the bucket into a folder first (see OPERATIONS.md for the `gpu-reader` profile):
+
+```bash
+AWS_PROFILE=gpu-reader uv run bucket.py pull gpu-health-data data/
+GPU_DATA_DIR=data just dashboard
+```
+
+The host lists `chtc_owned` and `masked_hosts.yaml` are read from the repo root (the
+app directory in the image), not from `GPU_DATA_DIR`. The server refuses to start if
+either is missing or if `GPU_DATA_DIR` is not a directory. Data files are read on each
+request that misses the 5-minute response cache, so files replaced in `GPU_DATA_DIR`
+while it runs show up without a restart.
 
 ## What still needs work before deployment
 
 - Access control (currently open, no auth)
-- The Kubernetes Deployment + Service rollout itself (TASK-48 AC #3-5) — same-node
-  affinity to the collector/emailer CronJobs plus a read-only PVC mount is the chosen
-  approach, per
-  [backlog/decisions/task-48-dashboard-pvc-concurrency.md](../backlog/decisions/task-48-dashboard-pvc-concurrency.md)
+- The Kubernetes Deployment + Service rollout itself (TASK-48 AC #3-5): the pod
+  reads from the `gpu-health-data` bucket, not the collectors' PVC. A second container
+  runs `bucket.py pull` into a shared volume every 15 minutes and the dashboard reads
+  it through `GPU_DATA_DIR` (decisions recorded in TASK-48)
 - CI should build/push the dashboard image only when dashboard source changes, not on
   every push to main (TASK-48 AC #4)
 - Mobile/narrow viewport layout

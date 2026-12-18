@@ -57,6 +57,9 @@ _CATEGORY_CODES: dict[str, dict[str, list[int]]] = {
     "open_capacity": {"all": [1, 3], "claimed": [3]},
     "backfill": {"all": [4, 6], "claimed": [4]},
 }
+APP_DIR = Path(__file__).resolve().parent.parent
+CHTC_OWNED_FILE = APP_DIR / "chtc_owned"
+MASKED_HOSTS_FILE = APP_DIR / "masked_hosts.yaml"
 
 COLUMNS = [
     "Name",
@@ -72,12 +75,11 @@ COLUMNS = [
 ]
 
 
-def _set_host_exclusions(base_dir: str = ".") -> None:
+def _set_host_exclusions() -> None:
     """Load masked_hosts.yaml into classify_slots.HOST_EXCLUSIONS, the global
     prepare_frames() reads -- mirrors the pattern report.py/usage_stats.py
-    use before calling it."""
-    yaml_path = Path(base_dir) / "masked_hosts.yaml"
-    classify_slots.HOST_EXCLUSIONS = load_host_exclusions(None, str(yaml_path) if yaml_path.exists() else None)
+    use before calling it. The file ships with the app, not with the data."""
+    classify_slots.HOST_EXCLUSIONS = load_host_exclusions(None, str(MASKED_HOSTS_FILE))
 
 
 def _file_month_label(path: str) -> str:
@@ -233,7 +235,7 @@ def _prepare_bucketed(
     if df.height == 0:
         return df, [], [], warnings
 
-    _set_host_exclusions(base_dir)
+    _set_host_exclusions()
     rows = (
         derive_columns(df.lazy(), bucket_minutes=bucket_minutes)
         .filter(~pl.col("_excluded") & pl.col("AssignedGPUs").is_not_null())
@@ -373,7 +375,7 @@ def get_counts_data(
     if df_raw.height == 0:
         return _empty_counts_response(warnings)
 
-    _set_host_exclusions(base_dir)
+    _set_host_exclusions()
     frames = prepare_frames(df_raw.lazy(), bucket_minutes=bucket_minutes)
 
     # Count each slot type independently off pre-dedup, host-excluded rows.
@@ -460,7 +462,7 @@ def get_opencap_users_data(
     if df_raw.height == 0:
         return {"buckets": [], "series": {}, "warnings": warnings}
 
-    _set_host_exclusions(base_dir)
+    _set_host_exclusions()
     # bucket_minutes=1 keeps prepare_frames()'s internal "bucket" column at
     # effectively raw-snapshot granularity (the collection interval is 5
     # minutes) so per-snapshot GPU counts aren't merged before the
