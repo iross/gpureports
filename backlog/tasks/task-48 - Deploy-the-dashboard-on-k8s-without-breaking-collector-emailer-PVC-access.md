@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - iaross@wisc.edu
 created_date: '2026-07-31 20:52'
-updated_date: '2026-08-04 19:31'
+updated_date: '2026-12-18 20:03'
 labels: []
 dependencies:
   - TASK-27
@@ -47,4 +47,6 @@ Documented findings and the chosen approach in backlog/decisions/task-48-dashboa
 - Sequencing: finish TASK-56 first and have the dashboard read gpu_state data from the S3 bucket instead of mounting gpu-stats-data-pvc. This replaces the same-node affinity approach in backlog/decisions/task-48-dashboard-pvc-concurrency.md: with no PVC mount, the dashboard and the CronJobs need no co-location.
 - Access: restrict the dashboard to CHTC staff, the way CHTC's UserApp does it: UW NetID login through login.wisc.edu OIDC, as chtc-user-api does with its own registered client (userapp.chtc.wisc.edu). The dashboard needs its own OIDC client registration and a definition of who counts as staff.
 - Location: the GPU reports now run in the chtc namespace from tiger-chtc-config (manifests/production/chtc-reports/gpu-reports/), so the dashboard's Deployment, Service, and Ingress go there.
+
+2026-12-18 (user): the dashboard pod keeps a local copy of the bucket. A second container in the pod runs `bucket.py pull gpu-health-data` into a shared emptyDir every 5 minutes, matching the collector uploads and the dashboard's finest (5-minute) intervals, after an init container's first pull; the dashboard reads it through GPU_DATA_DIR and needs no S3 code. Branch dashboard-data-dir adds GPU_DATA_DIR, reads chtc_owned and masked_hosts.yaml from the app directory, ships both in the image, and stops startup when the data directory or either host list is missing.
 <!-- SECTION:NOTES:END -->

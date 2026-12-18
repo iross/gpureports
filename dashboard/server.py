@@ -2,6 +2,7 @@
 
 import datetime
 import hashlib
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, Query, Request
@@ -9,10 +10,50 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from dashboard.data import get_counts_data, get_heatmap_data, get_opencap_users_data
+from dashboard.data import (
+    APP_DIR,
+    CHTC_OWNED_FILE,
+    MASKED_HOSTS_FILE,
+    get_counts_data,
+    get_heatmap_data,
+    get_opencap_users_data,
+)
+from read_data import load_chtc_owned_hosts
 
-BASE_DIR = str(Path(__file__).resolve().parent.parent)
 DASHBOARD_DIR = Path(__file__).resolve().parent
+
+
+def _data_dir() -> str:
+    """Return the directory holding gpu_state_*.parquet: $GPU_DATA_DIR, else the app directory.
+
+    Raises:
+        RuntimeError: The directory does not exist.
+    """
+    data_dir = os.environ.get("GPU_DATA_DIR", str(APP_DIR))
+    if not Path(data_dir).is_dir():
+        raise RuntimeError(
+            f"GPU_DATA_DIR={data_dir!r} is not a directory; set it to the folder holding gpu_state_*.parquet"
+        )
+    return data_dir
+
+
+def _load_host_lists() -> None:
+    """Fail at startup if a host list is missing, instead of misclassifying hosts silently.
+
+    load_chtc_owned_hosts() caches its result, so loading it here by absolute path also
+    serves classify_slots' later calls, which pass its default path relative to the cwd.
+
+    Raises:
+        RuntimeError: chtc_owned or masked_hosts.yaml is missing.
+    """
+    for path in (CHTC_OWNED_FILE, MASKED_HOSTS_FILE):
+        if not path.is_file():
+            raise RuntimeError(f"{path} is missing; the dashboard needs it to classify hosts")
+    load_chtc_owned_hosts(str(CHTC_OWNED_FILE))
+
+
+DATA_DIR = _data_dir()
+_load_host_lists()
 
 app = FastAPI(title="GPU State Dashboard")
 
@@ -58,7 +99,7 @@ async def heatmap(
             return JSONResponse(content=cached_data)
 
     start_dt, end_dt, bucket_minutes = _parse_params(start, end, bucket_minutes)
-    data = get_heatmap_data(start=start_dt, end=end_dt, bucket_minutes=bucket_minutes, base_dir=BASE_DIR, hours=hours)
+    data = get_heatmap_data(start=start_dt, end=end_dt, bucket_minutes=bucket_minutes, base_dir=DATA_DIR, hours=hours)
     _cache[key] = (now, data)
     return JSONResponse(content=data)
 
@@ -78,7 +119,7 @@ async def counts(
             return JSONResponse(content=cached_data)
 
     start_dt, end_dt, bucket_minutes = _parse_params(start, end, bucket_minutes)
-    data = get_counts_data(start=start_dt, end=end_dt, bucket_minutes=bucket_minutes, base_dir=BASE_DIR, hours=hours)
+    data = get_counts_data(start=start_dt, end=end_dt, bucket_minutes=bucket_minutes, base_dir=DATA_DIR, hours=hours)
     _cache[key] = (now, data)
     return JSONResponse(content=data)
 
@@ -99,7 +140,7 @@ async def opencap_users(
 
     start_dt, end_dt, bucket_minutes = _parse_params(start, end, bucket_minutes)
     data = get_opencap_users_data(
-        start=start_dt, end=end_dt, bucket_minutes=bucket_minutes, base_dir=BASE_DIR, hours=hours
+        start=start_dt, end=end_dt, bucket_minutes=bucket_minutes, base_dir=DATA_DIR, hours=hours
     )
     _cache[key] = (now, data)
     return JSONResponse(content=data)
