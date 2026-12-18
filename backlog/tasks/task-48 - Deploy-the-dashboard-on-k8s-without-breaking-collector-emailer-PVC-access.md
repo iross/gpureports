@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - iaross@wisc.edu
 created_date: '2026-07-31 20:52'
-updated_date: '2026-12-18 20:03'
+updated_date: '2026-12-18 21:14'
 labels: []
 dependencies:
   - TASK-27
@@ -24,7 +24,7 @@ Note on a viable intermediate step: mounting the PVC read-only (readOnly: true o
 - [x] #1 Confirm whether the 3x-replica-hdd-raddus storage class (or an available alternative) supports ReadWriteMany, or document that it is ReadWriteOnce-only and what that implies for same-node vs cross-node pod scheduling
 - [x] #2 Choose and document an approach for safe concurrent access: node-affinity pinning the dashboard Deployment and the collector/emailer CronJobs to the same node, switching to an RWX-capable storage class/volume, or having the dashboard consume data through a separate mechanism (e.g. periodic sync to another volume, object storage, or a lightweight read API) instead of mounting the same PVC directly
 - [ ] #3 Dashboard is deployed as a Kubernetes Deployment + Service using the chosen approach (fulfills task-27 AC #4)
-- [ ] #4 CI builds and pushes the dashboard image only when dashboard source changes, not on every push to main (fulfills task-27 AC #7)
+- [x] #4 CI builds and pushes the dashboard image only when dashboard source changes, not on every push to main (fulfills task-27 AC #7)
 - [ ] #5 Manual verification: trigger a collector CronJob run and confirm it completes successfully while the dashboard Deployment is running and serving requests, with no PVC mount contention or failures
 <!-- AC:END -->
 
@@ -49,4 +49,6 @@ Documented findings and the chosen approach in backlog/decisions/task-48-dashboa
 - Location: the GPU reports now run in the chtc namespace from tiger-chtc-config (manifests/production/chtc-reports/gpu-reports/), so the dashboard's Deployment, Service, and Ingress go there.
 
 2026-12-18 (user): the dashboard pod keeps a local copy of the bucket. A second container in the pod runs `bucket.py pull gpu-health-data` into a shared emptyDir every 5 minutes, matching the collector uploads and the dashboard's finest (5-minute) intervals, after an init container's first pull; the dashboard reads it through GPU_DATA_DIR and needs no S3 code. Branch dashboard-data-dir adds GPU_DATA_DIR, reads chtc_owned and masked_hosts.yaml from the app directory, ships both in the image, and stops startup when the data directory or either host list is missing.
+
+2026-12-18: AC #4 — the dashboard image builds in its own workflow, .github/workflows/build-dashboard.yml, on push to main, pull requests and manual dispatch, only when a file Dockerfile.dashboard copies (or the workflow, .dockerignore) changes; tests/test_dashboard_workflow.py fails if a COPY source is missing from its paths. The collector image still builds on every push. The Deployment and Service are live in chtc (tiger-chtc-config manifests/production/chtc-reports/gpu-reports/gpu_dashboard.yaml).
 <!-- SECTION:NOTES:END -->

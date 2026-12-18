@@ -1,0 +1,81 @@
+name: Build dashboard image
+
+# Builds only when a file the dashboard image is built from changes. The paths match
+# Dockerfile.dashboard's COPY lines; tests/test_dashboard_workflow.py checks both lists.
+# Pull requests push a pr-<n> tag; main pushes main and latest.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/build-dashboard.yml
+      - .dockerignore
+      - Dockerfile.dashboard
+      - pyproject.toml
+      - uv.lock
+      - devices.py
+      - read_data.py
+      - classify_slots.py
+      - chtc_owned
+      - masked_hosts.yaml
+      - dashboard/**
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/build-dashboard.yml
+      - .dockerignore
+      - Dockerfile.dashboard
+      - pyproject.toml
+      - uv.lock
+      - devices.py
+      - read_data.py
+      - classify_slots.py
+      - chtc_owned
+      - masked_hosts.yaml
+      - dashboard/**
+  workflow_dispatch:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    name: Build dashboard
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@902fa8ec7d6ecbf8d84d538b9b233a880e428804  # v5.7.0
+        with:
+          images: hub.opensciencegrid.org/xdd/gpu_dashboard
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f  # v3.12.0
+
+      - name: Login to OSG Harbor
+        uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772  # v3.4.0
+        with:
+          registry: hub.opensciencegrid.org
+          username: ${{ secrets.OSG_HARBOR_USERNAME }}
+          password: ${{ secrets.OSG_HARBOR_PASSWORD }}
+
+      - name: Build and push
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83  # v6.18.0
+        with:
+          context: .
+          file: Dockerfile.dashboard
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=dashboard
+          cache-to: type=gha,mode=max,scope=dashboard
