@@ -17,9 +17,6 @@ jobs:
           - name: collector
             dockerfile: Dockerfile
             image: hub.opensciencegrid.org/xdd/gpu_reporting
-          - name: dashboard
-            dockerfile: Dockerfile.dashboard
-            image: hub.opensciencegrid.org/xdd/gpu_dashboard
 
     name: Push ${{ matrix.name }}
     steps:
