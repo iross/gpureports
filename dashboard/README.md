@@ -46,7 +46,7 @@ while it runs show up without a restart.
 - Access control (currently open, no auth)
 - The Kubernetes Deployment + Service rollout itself (TASK-48 AC #3-5): the pod
   reads from the `gpu-health-data` bucket, not the collectors' PVC. A second container
-  runs `bucket.py pull` into a shared volume every 15 minutes and the dashboard reads
+  runs `bucket.py pull` into a shared volume every 5 minutes and the dashboard reads
   it through `GPU_DATA_DIR` (decisions recorded in TASK-48)
 - CI should build/push the dashboard image only when dashboard source changes, not on
   every push to main (TASK-48 AC #4)
